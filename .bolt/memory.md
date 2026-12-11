@@ -21,13 +21,13 @@
 - `@/` path alias maps to `src/`; all files must live under `src/`.
 - Source layout: `src/screens/`, `src/components/`, `src/context/`, `src/lib/`, `src/types/`; duplicates removed in favor of single sources of truth.
 - Supabase backend; `.env` at project root with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (client reads the anon key, no rename needed).
-- Live schema: five tables — `profiles`, `friendships`, `messages`, `calls`, `call_signals` — all with RLS enabled, plus the private media bucket and helper functions. All eight migrations applied.
+- Live schema: five tables — `profiles`, `friendships`, `messages`, `calls`, `call_signals` — all with RLS enabled, plus the private media bucket and helper functions. All 13 migrations applied (originals + anon-execute revoke, recipient media policy fix, calls/call_signals realtime publication).
 - Security fix: functions callable by unauthenticated users locked down to authenticated-only; remaining advisor warnings are expected (app-called functions verify the caller internally).
 - Call architecture: call context owns WebRTC streams and exposes `remoteStream`; the call overlay attaches it to a full-screen video (video calls) or hidden audio element (voice calls) with automatic playback.
 - Media storage rule was fixed so recipients can view/download shared files (previously blocked by storage policy).
 - Friend-finding by phone number plus device contact picker (Android/Chrome); "Request", "Upload File", and "Upload Contacts" buttons removed — "Connect" and "Import" kept as small buttons.
 - ZChat is an installable PWA (manifest, service worker / offline shell) so future native wrappers can reuse the same codebase.
-- Build and type-check pass as of last turn.
+- Build and type-check pass as of last turn. Contacts-file parser removed from `src/lib/contacts.ts` (Upload File option dropped); picker + phone lookup remain.
 
 ## Open questions & assumptions
 

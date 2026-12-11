@@ -1,5 +1,4 @@
-// Device contacts sync via the Contact Picker API (Chrome/Android), with the
-// contacts-file upload kept as a fallback for browsers without it.
+// Device contacts sync via the Contact Picker API (Chrome/Android).
 // Only names + numbers are read; nothing is uploaded except for matching,
 // and the server never returns phone numbers.
 
@@ -29,31 +28,6 @@ export async function pickDeviceContacts(): Promise<DeviceContact[]> {
       name: (c.name && c.name[0]) || '',
       numbers: c.tel,
     }));
-}
-
-// Fallback: parse a .vcf / .txt contacts file
-export async function parseContactsFile(file: File): Promise<DeviceContact[]> {
-  const text = await file.text().catch(() => '');
-  const contacts: DeviceContact[] = [];
-
-  if (text.includes('BEGIN:VCARD')) {
-    const cards = text.split(/END:VCARD/i);
-    for (const card of cards) {
-      const nameMatch = card.match(/FN[^:]*:(.+)/i) || card.match(/N[^:;]*:([^;\r\n]+)/i);
-      const numbers = [...card.matchAll(/TEL[^:]*:(.+)/gi)]
-        .map(m => m[1].trim())
-        .filter(Boolean);
-      if (numbers.length > 0) contacts.push({ name: nameMatch?.[1]?.trim() ?? '', numbers });
-    }
-    return contacts;
-  }
-
-  // Plain text "Name 1234567890" per line
-  for (const line of text.split(/\r?\n/)) {
-    const m = line.match(/^(.*?)[\s:]+(\+?[\d][\d\s\-()]{7,}\d)\s*$/);
-    if (m) contacts.push({ name: m[1].trim(), numbers: [m[2].trim()] });
-  }
-  return contacts;
 }
 
 export function normalizePhone(n: string): string {
