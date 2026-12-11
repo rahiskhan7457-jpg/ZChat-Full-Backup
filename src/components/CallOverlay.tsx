@@ -12,12 +12,22 @@ function formatSecs(s: number): string {
 export default function CallOverlay() {
   const {
     phase, isVideo, remoteName, remoteAvatar,
-    isMuted, isSpeakerOn, isCameraOn, isOnHold, secsElapsed, localStream,
+    isMuted, isSpeakerOn, isCameraOn, isOnHold, secsElapsed, localStream, remoteStream,
     acceptCall, declineCall, endCall, toggleMute, toggleSpeaker, toggleCamera, toggleHold, switchCamera,
   } = useCall();
   const [remoteVideoEl, setRemoteVideoEl] = useState<HTMLVideoElement | null>(null);
   const [remoteAudioEl, setRemoteAudioEl] = useState<HTMLAudioElement | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Attach the remote stream to whichever sink is mounted for this call type
+  if (remoteVideoEl && remoteStream && remoteVideoEl.srcObject !== remoteStream) {
+    remoteVideoEl.srcObject = remoteStream;
+    remoteVideoEl.play().catch(() => {});
+  }
+  if (remoteAudioEl && remoteStream && remoteAudioEl.srcObject !== remoteStream) {
+    remoteAudioEl.srcObject = remoteStream;
+    remoteAudioEl.play().catch(() => {});
+  }
 
   const call = phase !== 'idle';
 
