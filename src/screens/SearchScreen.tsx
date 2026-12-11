@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect, FormEvent } from 'react';
-import { Search, MessageCircle, Users, Share2, UserPlus, Loader2, Upload, QrCode, Copy, Check, Smartphone, Phone } from 'lucide-react';
+import { Search, MessageCircle, Users, Share2, UserPlus, Loader2, QrCode, Copy, Check, Smartphone, Phone, Keyboard } from 'lucide-react';
 import Avatar from '@/components/Avatar';
 import EmptyState from '@/components/EmptyState';
 import { useAuth } from '@/context/AuthContext';
@@ -7,8 +7,8 @@ import { useNav } from '@/context/NavContext';
 import { searchUsers, startDirectChat, findFriendsByPhones, getInviteLink } from '@/lib/api';
 import { formatLastSeen } from '@/lib/utils';
 import {
-  isContactPickerAvailable, pickDeviceContacts, parseContactsFile,
-  collectPhones, saveContactsLocally, loadLocalContacts,
+  isContactPickerAvailable, pickDeviceContacts,
+  collectPhones, saveContactsLocally, loadLocalContacts, normalizePhone,
 } from '@/lib/contacts';
 import type { Profile, ContactMatch } from '@/types';
 import type { DeviceContact } from '@/lib/contacts';
@@ -29,7 +29,8 @@ export default function SearchScreen() {
   const [startingId, setStartingId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [showMyQr, setShowMyQr] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [showPhoneInput, setShowPhoneInput] = useState(false);
+  const [phoneInput, setPhoneInput] = useState('');
 
   const handleSearch = useCallback(async (e?: FormEvent) => {
     if (e) e.preventDefault();
@@ -39,7 +40,6 @@ export default function SearchScreen() {
     setLoading(false);
   }, [user, query]);
 
-  // Contact sync: prefer the phone's own contact picker, fall back to file upload
   const syncWithContacts = async (contacts: DeviceContact[]) => {
     if (contacts.length === 0) {
       setSyncNote('No contacts with phone numbers were found.');
@@ -59,22 +59,27 @@ export default function SearchScreen() {
     try {
       const contacts = await pickDeviceContacts();
       await syncWithContacts(contacts);
-    } catch (err) {
-      const msg = err instanceof Error && err.message === 'Contact Picker not supported'
-        ? null
-        : 'Contact access was denied or cancelled.';
-      if (msg) setSyncNote(msg);
+    } catch {
+      setSyncNote('Contact access was denied or cancelled.');
       setSyncing(false);
-      if (!msg) fileRef.current?.click();
     }
   };
 
-  const handleSyncContactsFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    e.target.value = '';
-    if (!e.target.files?.length) return;
-    setSyncing(true);
-    const contacts = await parseContactsFile(e.target.files[0]);
-    await syncWithContacts(contacts);
+  // Compact phone-number lookup: works on every platform, no permissions needed
+  const handlePhoneLookup = async () => {
+    const trimmed = phoneInput.trim();
+    if (!trimmed) return;
+    setSyncing(true); setSyncNote(null);
+    const numbers = trimmed.split(/[;,\s]+/).map(s => normalizePhone(s)).filter(s => s.length >= 8);
+    if (numbers.length === 0) { setSyncNote('Enter a valid phone number.'); setSyncing(false); return; }
+    const matches = await findFriendsByPhones(numbers);
+    setContactMatches(matches);
+    setShowPhoneInput(false);
+    setPhoneInput('');
+    setSyncNote(matches.length > 0
+      ? `${matches.length} ${matches.length === 1 ? 'match' : 'matches'} found.`
+      : 'No ZChat users found with that number.');
+    setSyncing(false);
   };
 
   const handleMessage = async (userId: string) => {
@@ -105,9 +110,9 @@ export default function SearchScreen() {
     return username.toLowerCase().includes(q) || (name ?? '').toLowerCase().includes(q);
   };
 
-  const filteredContactMatches = (contactMatches ?? []).filter(u => matchesQuery(u.full_name ?? contactNameFor(u), u.username));
-
   const contactNameFor = (u: ContactMatch): string | null => u.full_name;
+
+  const filteredContactMatches = (contactMatches ?? []).filter(u => matchesQuery(u.full_name ?? contactNameFor(u), u.username));
 
   return (
     <div className="flex flex-col h-screen bg-dark-950">
@@ -136,29 +141,45 @@ export default function SearchScreen() {
             <div className="px-6 pt-8">
               <EmptyState
                 icon={<Smartphone size={32} />}
-                title="Sync your contacts"
-                description="Allow contact access once and we'll show you which of your phone contacts are already on ZChat. Your numbers are only used for matching and never shown to anyone."
+                title="Find friends by phone"
+                description="Sync your device contacts or type a phone number. Your numbers are only used for matching and never shown to anyone."
                 action={
                   <>
                     {isContactPickerAvailable() && (
                       <button onClick={handleSyncDeviceContacts} disabled={syncing}
-                        className="gradient-brand text-white font-semibold text-sm px-5 py-2.5 rounded-xl shadow-lg shadow-brand-600/20 active:scale-95 transition-all flex items-center gap-2">
+                        className="glossy-bubble-emerald text-white font-semibold text-sm px-5 py-2.5 rounded-2xl active:scale-95 transition-all flex items-center gap-2">
                         {syncing ? <Loader2 size={16} className="animate-spin" /> : <Phone size={16} />} Sync Contacts
                       </button>
                     )}
-                    <button onClick={() => fileRef.current?.click()} disabled={syncing}
-                      className="bg-dark-800 border border-dark-700 text-dark-200 font-semibold text-sm px-5 py-2.5 rounded-xl active:scale-95 transition-all flex items-center gap-2">
-                      {syncing ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} Upload File
+                    <button onClick={() => setShowPhoneInput(true)} disabled={syncing}
+                      className="glossy-bubble-idle text-white font-semibold text-sm px-5 py-2.5 rounded-2xl active:scale-95 transition-all flex items-center gap-2">
+                      <Keyboard size={16} /> Enter Number
                     </button>
                     <button onClick={handleShareInvite}
-                      className="bg-dark-800 border border-dark-700 text-dark-200 font-semibold text-sm px-5 py-2.5 rounded-xl active:scale-95 transition-all flex items-center gap-2">
+                      className="glossy-bubble-idle text-white font-semibold text-sm px-5 py-2.5 rounded-2xl active:scale-95 transition-all flex items-center gap-2">
                       <Share2 size={16} /> Invite Friends
                     </button>
                   </>
                 }
               />
               {syncNote && <p className="text-xs text-amber-300 text-center mt-3 px-4">{syncNote}</p>}
-              <input ref={fileRef} type="file" accept=".vcf,.txt,text/vcard,text/plain" hidden onChange={handleSyncContactsFile} />
+              {showPhoneInput && (
+                <div className="mt-4 flex items-center gap-2 animate-slide-up">
+                  <input
+                    value={phoneInput}
+                    onChange={e => setPhoneInput(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter') void handlePhoneLookup(); }}
+                    placeholder="+1 555 000 1234"
+                    type="tel"
+                    autoFocus
+                    className="flex-1 bg-dark-800 border border-dark-700 focus:border-brand-500 rounded-xl px-3 py-2.5 text-sm text-white placeholder-dark-500 outline-none transition-colors"
+                  />
+                  <button onClick={() => void handlePhoneLookup()} disabled={syncing}
+                    className="glossy-bubble-emerald text-white text-xs font-semibold px-4 py-2.5 rounded-xl active:scale-95 transition-all flex items-center gap-1.5">
+                    {syncing ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />} Find
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className="flex flex-col px-2 pt-2 pb-4">
@@ -177,13 +198,28 @@ export default function SearchScreen() {
                       <Phone size={12} /> Re-sync
                     </button>
                   )}
-                  <button onClick={() => fileRef.current?.click()} className="text-xs text-dark-400 font-semibold flex items-center gap-1">
-                    <Upload size={12} /> File
+                  <button onClick={() => setShowPhoneInput(true)} className="text-xs text-dark-400 font-semibold flex items-center gap-1">
+                    <Keyboard size={12} /> Number
                   </button>
                 </div>
               </div>
-              <input ref={fileRef} type="file" accept=".vcf,.txt,text/vcard,text/plain" hidden onChange={handleSyncContactsFile} />
               {syncNote && <p className="text-xs text-amber-300 px-3 pb-1">{syncNote}</p>}
+              {showPhoneInput && (
+                <div className="px-3 pb-2 flex items-center gap-2 animate-slide-up">
+                  <input
+                    value={phoneInput}
+                    onChange={e => setPhoneInput(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter') void handlePhoneLookup(); }}
+                    placeholder="+1 555 000 1234"
+                    type="tel"
+                    className="flex-1 bg-dark-800 border border-dark-700 focus:border-brand-500 rounded-xl px-3 py-2 text-xs text-white placeholder-dark-500 outline-none transition-colors"
+                  />
+                  <button onClick={() => void handlePhoneLookup()} disabled={syncing}
+                    className="glossy-bubble-emerald text-white text-xs font-semibold px-3.5 py-2 rounded-lg active:scale-95 transition-all">
+                    Find
+                  </button>
+                </div>
+              )}
               {filteredContactMatches.length === 0 ? (
                 <EmptyState icon={<Users size={32} />} title={query ? 'No matching contacts' : 'No contacts found'} description={query ? `Nothing matches "${query}".` : 'None of your contacts are on ZChat yet. Invite them!'} />
               ) : filteredContactMatches.map((u) => (

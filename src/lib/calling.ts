@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 
 export type CallKind = 'voice' | 'video';
 export type CallStatus = 'ringing' | 'accepted' | 'declined' | 'missed' | 'ended';
+export type CallDirection = 'incoming' | 'outgoing';
 
 export interface CallRow {
   id: string;
@@ -35,25 +36,33 @@ type IncomingHandler = (call: CallRow) => void;
 type SignalsHandler = (signal: SignalRow) => void;
 
 /**
- * Manages one active outgoing or incoming call over WebRTC, using Supabase
- * Realtime on the calls/call_signals tables for signaling. Exactly one
- * instance is alive per browser at a time (owned by CallContext).
+ * Manages one active 1-on-1 call over WebRTC, using Supabase Realtime on the
+ * calls/call_signals tables for signaling. Exactly one instance is alive per
+ * app at a time (owned by CallContext). The shape is room-ready: multiple
+ * peers would attach to the same channel with per-peer state.
  */
 export class CallManager {
   private pc: RTCPeerConnection | null = null;
   private callChannel: ReturnType<typeof supabase.channel> | null = null;
+  private statusChannel: ReturnType<typeof supabase.channel> | null = null;
   private mySignals: SignalsHandler | null = null;
   private ringTimeout: ReturnType<typeof setTimeout> | null = null;
   private localStream: MediaStream | null = null;
+  // Handshake packets that arrive before the connection can accept them
+  private pendingCandidates: RTCIceCandidateInit[] = [];
+  private haveRemoteDesc = false;
+  private endedCleanly = false;
 
   call: CallRow | null = null;
   isCaller = false;
+  onHold = false;
 
   onRemoteStream: ((stream: MediaStream) => void) | null = null;
   onLocalStream: ((stream: MediaStream) => void) | null = null;
   onConnected: (() => void) | null = null;
   onEnd: ((reason: 'ended' | 'declined' | 'missed' | 'failed' | 'left') => void) | null = null;
   onStateChange: ((state: 'ringing' | 'connecting' | 'connected') => void) | null = null;
+  onRemoteHold: ((held: boolean) => void) | null = null;
 
   static async registerIncoming(handler: IncomingHandler): Promise<() => void> {
     const uid = (await supabase.auth.getUser()).data.user?.id;
@@ -110,7 +119,7 @@ export class CallManager {
         this.clearRingTimeout();
         this.onConnected?.();
       } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        this.onEnd?.('failed');
+        if (!this.endedCleanly) this.onEnd?.('failed');
       }
     };
 
@@ -120,7 +129,6 @@ export class CallManager {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_signals', filter: `call_id=eq.${call.id}` },
         (payload) => {
           const sig = payload.new as SignalRow;
-          if (sig.sender_id !== call.caller_id && sig.sender_id !== call.callee_id) return;
           void this.myId().then((uid) => {
             if (sig.sender_id === uid) return;
             this.mySignals?.(sig);
@@ -128,14 +136,54 @@ export class CallManager {
         })
       .subscribe();
 
+    // Watch the call row so we learn when the other side declines or hangs up
+    if (!isCaller || true) {
+      this.statusChannel = supabase.channel(`call-status-${call.id}`)
+        .on('postgres_changes', {
+          event: 'UPDATE', schema: 'public', table: 'calls', filter: `id=eq.${call.id}`,
+        }, (payload) => {
+          const row = payload.new as CallRow;
+          if (this.endedCleanly) return;
+          if (row.status === 'ended') {
+            this.endedCleanly = true;
+            this.onEnd?.(this.isCaller ? 'ended' : 'left');
+          } else if (row.status === 'declined' && this.isCaller) {
+            this.endedCleanly = true;
+            this.onEnd?.('declined');
+          }
+        })
+        .subscribe();
+    }
+
+    // The callee queues nothing: it must first receive the caller's offer.
+    // The caller creates the offer immediately; the callee waits for it via
+    // the channel above. To recover handshake rows broadcast before this
+    // client subscribed (the main historical failure), we re-read them.
     if (isCaller) {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       await this.sendSignal('offer', offer);
       this.ringTimeout = setTimeout(() => this.onEnd?.('missed'), RING_TIMEOUT_MS);
+    } else {
+      await this.replayMissedSignals(call.id);
     }
 
     return { error: null };
+  }
+
+  // Fetch handshake rows that were inserted before we subscribed. Without
+  // this the callee's answer never happens and the call hangs on "connecting".
+  private async replayMissedSignals(callId: string) {
+    const { data } = await supabase
+      .from('call_signals')
+      .select('*')
+      .eq('call_id', callId)
+      .order('created_at', { ascending: true })
+      .limit(100);
+    for (const sig of (data as SignalRow[]) ?? []) {
+      if (!this.pc) break;
+      await this.handleSignal(sig);
+    }
   }
 
   private async myId(): Promise<string> {
@@ -158,25 +206,44 @@ export class CallManager {
     try {
       if (sig.kind === 'offer' && !this.isCaller) {
         await pc.setRemoteDescription(new RTCSessionDescription(sig.payload as RTCSessionDescriptionInit));
+        this.haveRemoteDesc = true;
+        await this.drainPendingCandidates();
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         await this.sendSignal('answer', answer);
       } else if (sig.kind === 'answer' && this.isCaller && pc.signalingState !== 'stable') {
         await pc.setRemoteDescription(new RTCSessionDescription(sig.payload as RTCSessionDescriptionInit));
+        this.haveRemoteDesc = true;
+        await this.drainPendingCandidates();
       } else if (sig.kind === 'candidate') {
-        await pc.addIceCandidate(new RTCIceCandidate(sig.payload as RTCIceCandidateInit));
+        if (!this.haveRemoteDesc) {
+          // Remote description not set yet — queue instead of dropping
+          this.pendingCandidates.push(sig.payload as RTCIceCandidateInit);
+        } else {
+          await pc.addIceCandidate(new RTCIceCandidate(sig.payload as RTCIceCandidateInit));
+        }
       }
     } catch { /* transient negotiation races are safe to ignore */ }
+  }
+
+  private async drainPendingCandidates() {
+    const pc = this.pc;
+    if (!pc) return;
+    for (const c of this.pendingCandidates) {
+      try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch { /* stale candidate */ }
+    }
+    this.pendingCandidates = [];
   }
 
   async accept(): Promise<void> {
     if (!this.call) return;
     this.clearRingTimeout();
-    await CallManager.markStatus(this.call.id, 'accepted');
+    await CallManager.markStatus(this.call.id, 'accepted', { started_at: new Date().toISOString() });
   }
 
   end(finalStatus: CallStatus = 'ended', durationSecs?: number): Promise<void> {
     this.clearRingTimeout();
+    this.endedCleanly = true;
     const patch: Record<string, unknown> = { status: finalStatus, ended_at: new Date().toISOString() };
     if (durationSecs !== undefined) patch.duration_secs = durationSecs;
     const id = this.call?.id;
@@ -190,6 +257,7 @@ export class CallManager {
   // Release camera/mic and channels without writing anything to the database
   dispose(): void {
     this.clearRingTimeout();
+    this.endedCleanly = true;
     this.teardown();
   }
 
@@ -199,6 +267,28 @@ export class CallManager {
 
   toggleCamera(on: boolean) {
     this.localStream?.getVideoTracks().forEach(t => (t.enabled = on));
+  }
+
+  // Hold = disable both mic and camera locally; audio of the other side keeps
+  // playing so "you're on hold" is audible. Remote peer is informed via the
+  // track enabled state (it receives silence/black frames).
+  setHold(held: boolean) {
+    this.onHold = held;
+    this.localStream?.getTracks().forEach(t => (t.enabled = !held));
+  }
+
+  // True loudspeaker control is only exposed on mobile browsers via the
+  // audio output API; everywhere else this toggles the best available sink.
+  async setSpeaker(on: boolean): Promise<void> {
+    const audioEl = document.querySelector<HTMLAudioElement>('audio[autoplay]');
+    if (!audioEl) return;
+    const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    const speakers = devices.filter(d => d.kind === 'audiooutput');
+    // Prefer the loudspeaker device when turning it on, the default otherwise
+    const target = on ? speakers[speakers.length - 1] : speakers[0];
+    if (target && 'setSinkId' in audioEl) {
+      await audioEl.setSinkId(target.deviceId).catch(() => {});
+    }
   }
 
   async switchCamera(): Promise<void> {
@@ -224,6 +314,7 @@ export class CallManager {
     this.pc?.close();
     this.pc = null;
     if (this.callChannel) { supabase.removeChannel(this.callChannel); this.callChannel = null; }
+    if (this.statusChannel) { supabase.removeChannel(this.statusChannel); this.statusChannel = null; }
   }
 }
 

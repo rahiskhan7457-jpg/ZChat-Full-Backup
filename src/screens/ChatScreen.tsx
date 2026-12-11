@@ -11,7 +11,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useNav } from '@/context/NavContext';
 import {
   getMessages, sendMessage, sendMessageWithOptions, markMessagesRead, markMessagesDelivered, getProfile,
-  uploadChatMedia, sendMediaMessage, sendLocationMessage, getMediaUrl,
+  uploadChatMedia, sendMediaMessage, sendLocationMessage, getMediaUrl, downloadMedia,
   sendBatchMedia, deleteChatForMe,
   deleteMessageForMe, unsendMessage, removeMediaObject,
   editMessage, toggleStar, togglePin, setReaction,
@@ -458,10 +458,20 @@ export default function ChatScreen({ friendId }: { friendId: string }) {
       return <video src={mediaUrls[msg.id]} controls className="rounded-xl max-h-64 w-auto" />;
     }
     if (msg.media_type === 'file') {
+      const isReady = !!mediaUrls[msg.id];
       return (
-        <a href={mediaUrls[msg.id] ?? '#'} target="_blank" rel="noopener noreferrer" download={msg.media_name ?? true} className="flex items-center gap-2 underline underline-offset-2">
+        <button
+          onClick={() => {
+            if (!msg.media_path) return;
+            void downloadMedia(msg.media_path, msg.media_name || 'document').then(({ error: err }) => {
+              if (err) setError(err);
+            });
+          }}
+          className="flex items-center gap-2 underline underline-offset-2"
+        >
           <FileText size={16} /> {msg.media_name || 'Document'}
-        </a>
+          {!isReady && <span className="text-[10px] opacity-70">…</span>}
+        </button>
       );
     }
     return null;

@@ -54,19 +54,15 @@ export async function searchUsersWithStatus(query: string, currentUserId: string
     .select('*')
     .or(`requester_id.in.(${userIds.join(',')}),addressee_id.in.(${userIds.join(',')})`);
 
-  const fMap = new Map<string, { incoming?: Friendship; outgoing?: Friendship; accepted?: Friendship }>();
+  const fMap = new Map<string, { accepted?: Friendship }>();
   for (const f of (friendships as Friendship[]) ?? []) {
     const otherId = f.requester_id === currentUserId ? f.addressee_id : f.requester_id;
-    const entry = fMap.get(otherId) ?? {};
-    if (f.requester_id === currentUserId && f.status === 'pending') entry.outgoing = f;
-    if (f.addressee_id === currentUserId && f.status === 'pending') entry.incoming = f;
-    if (f.status === 'accepted') entry.accepted = f;
-    fMap.set(otherId, entry);
+    if (f.status === 'accepted') fMap.set(otherId, { accepted: f });
   }
 
   return users.map((u) => {
     const f = fMap.get(u.id);
-    return { ...u, friendship: f?.accepted ?? null, incoming_request: f?.incoming ?? null, outgoing_request: f?.outgoing ?? null };
+    return { ...u, friendship: f?.accepted ?? null };
   });
 }
 
@@ -106,26 +102,6 @@ export async function getPendingRequests(userId: string): Promise<{ incoming: (F
     incoming: (incomingRes.data as any) ?? [],
     outgoing: (outgoingRes.data as Friendship[]) ?? [],
   };
-}
-
-export async function sendFriendRequest(requesterId: string, addresseeId: string): Promise<{ error: string | null }> {
-  const { error } = await supabase
-    .from('friendships')
-    .insert({ requester_id: requesterId, addressee_id: addresseeId, status: 'pending' });
-  return { error: error?.message ?? null };
-}
-
-export async function acceptFriendRequest(friendshipId: string): Promise<{ error: string | null }> {
-  const { error } = await supabase
-    .from('friendships')
-    .update({ status: 'accepted', accepted_at: new Date().toISOString() })
-    .eq('id', friendshipId);
-  return { error: error?.message ?? null };
-}
-
-export async function rejectFriendRequest(friendshipId: string): Promise<{ error: string | null }> {
-  const { error } = await supabase.from('friendships').update({ status: 'declined' }).eq('id', friendshipId);
-  return { error: error?.message ?? null };
 }
 
 export async function removeFriendship(friendshipId: string): Promise<{ error: string | null }> {
@@ -408,6 +384,29 @@ export async function getMediaUrl(path: string): Promise<string | null> {
   if (/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(path)) return null; // location payload, not a storage path
   const { data } = await supabase.storage.from('zchat-media').createSignedUrl(path, 600);
   return data?.signedUrl ?? null;
+}
+
+// Real "save file" download: the download attribute is ignored cross-origin,
+// so we fetch the bytes and hand the browser a blob URL it can name.
+export async function downloadMedia(path: string, fileName: string): Promise<{ error: string | null }> {
+  const url = await getMediaUrl(path);
+  if (!url) return { error: 'Could not open the file.' };
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return { error: 'Could not download the file.' };
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = fileName || 'download';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
+    return { error: null };
+  } catch {
+    return { error: 'Could not download the file.' };
+  }
 }
 
 // ============ BATCH MEDIA UPLOAD WITH LIVE PROGRESS ============

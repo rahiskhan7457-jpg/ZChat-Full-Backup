@@ -14,7 +14,9 @@ interface CallContextValue {
   isMuted: boolean;
   isSpeakerOn: boolean;
   isCameraOn: boolean;
+  isOnHold: boolean;
   secsElapsed: number;
+  localStream: MediaStream | null;
   startCall: (friendId: string, friendName: string, avatar: string | null, kind: CallKind) => Promise<void>;
   acceptCall: () => Promise<void>;
   declineCall: () => Promise<void>;
@@ -22,6 +24,7 @@ interface CallContextValue {
   toggleMute: () => void;
   toggleSpeaker: () => void;
   toggleCamera: () => void;
+  toggleHold: () => void;
   switchCamera: () => Promise<void>;
 }
 
@@ -37,31 +40,24 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [isMuted, setIsMuted] = useState(false);
   const [isSpeakerOn, setIsSpeakerOn] = useState(true);
   const [isCameraOn, setIsCameraOn] = useState(true);
+  const [isOnHold, setIsOnHold] = useState(false);
   const [secsElapsed, setSecsElapsed] = useState(0);
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
 
   const managerRef = useRef<CallManager | null>(null);
-  const localVideoRef = useRef<HTMLVideoElement | null>(null);
-  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
-  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const startedAtRef = useRef<number>(0);
+  const phaseRef = useRef<CallPhase>('idle');
+  phaseRef.current = phase;
 
   const reset = useCallback(() => {
     if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
     managerRef.current = null;
     setPhase('idle'); setKind(null); setSecsElapsed(0);
-    setIsMuted(false); setIsCameraOn(true); setIsSpeakerOn(true);
+    setIsMuted(false); setIsCameraOn(true); setIsSpeakerOn(true); setIsOnHold(false);
+    setLocalStream(null);
     setPeer({ id: '', name: '', avatar: null });
   }, []);
-
-  // Attach streams to whichever elements are mounted
-  const attachStreams = useCallback(() => {
-    const mgr = managerRef.current;
-    if (!mgr) return;
-    mgr.onRemoteStream = (stream) => {
-      const el = kind === 'video' ? remoteVideoRef.current : remoteAudioRef.current;
-      if (el) { el.srcObject = stream; el.play().catch(() => {}); }
-    };
-  }, [kind]);
 
   // Listen for incoming calls while signed in
   useEffect(() => {
@@ -89,13 +85,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   const wireManager = useCallback((mgr: CallManager) => {
-    mgr.onLocalStream = () => {};
-    mgr.onRemoteStream = (stream) => {
-      const video = kind === 'video' ? remoteVideoRef.current : null;
-      const audio = remoteAudioRef.current;
-      if (video) { video.srcObject = stream; video.play().catch(() => {}); }
-      else if (audio) { audio.srcObject = stream; audio.play().catch(() => {}); }
-    };
+    mgr.onLocalStream = (stream) => setLocalStream(stream);
+    mgr.onRemoteStream = () => {};
     mgr.onConnected = () => {
       setPhase('connected');
       if (!timerRef.current) {
@@ -110,9 +101,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       if (call) void CallManager.markStatus(call.id, finalStatus, duration > 0 ? { ended_at: new Date().toISOString(), duration_secs: duration } : { ended_at: new Date().toISOString() });
       setTimeout(reset, 1200);
     };
-  }, [kind, reset]);
-
-  const startedAtRef = useRef<number>(0);
+  }, [reset]);
 
   const startCall = async (friendId: string, friendName: string, avatar: string | null, callKind: CallKind) => {
     if (!user || managerRef.current) return;
@@ -126,7 +115,6 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const mgr = new CallManager();
     managerRef.current = mgr;
     wireManager(mgr);
-    attachStreams();
     startedAtRef.current = Date.now();
     const { error } = await mgr.connect(call, true, callKind);
     if (error) {
@@ -161,6 +149,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   };
 
   const toggleMute = () => {
+    if (isOnHold) return; // hold already suspends the mic
     const mgr = managerRef.current;
     setIsMuted(m => {
       mgr?.toggleMute(!m);
@@ -168,7 +157,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const toggleSpeaker = () => setIsSpeakerOn(s => !s);
+  const toggleSpeaker = () => {
+    const next = !isSpeakerOn;
+    setIsSpeakerOn(next);
+    void managerRef.current?.setSpeaker(next);
+  };
 
   const toggleCamera = () => {
     const mgr = managerRef.current;
@@ -178,24 +171,40 @@ export function CallProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const toggleHold = () => {
+    const mgr = managerRef.current;
+    if (!mgr) return;
+    const next = !isOnHold;
+    setIsOnHold(next);
+    mgr.setHold(next);
+    if (next) {
+      // Holding suspends mic (and camera on video calls)
+      mgr.toggleMute(true);
+      setIsMuted(true);
+      if (isVideoActive(kind)) { mgr.toggleCamera(false); setIsCameraOn(false); }
+    } else {
+      mgr.toggleMute(false);
+      setIsMuted(false);
+      if (isVideoActive(kind)) { mgr.toggleCamera(true); setIsCameraOn(true); }
+    }
+  };
+
   const switchCamera = async () => { await managerRef.current?.switchCamera(); };
 
   return (
     <CallContext.Provider value={{
       phase, kind, remoteName: peer.name, remoteAvatar: peer.avatar,
-      isVideo: kind === 'video', isMuted, isSpeakerOn, isCameraOn, secsElapsed,
-      startCall, acceptCall, declineCall, endCall, toggleMute, toggleSpeaker, toggleCamera, switchCamera,
+      isVideo: kind === 'video', isMuted, isSpeakerOn, isCameraOn, isOnHold, secsElapsed, localStream,
+      startCall, acceptCall, declineCall, endCall, toggleMute, toggleSpeaker, toggleCamera, toggleHold, switchCamera,
     }}>
       {children}
-      {phase !== 'idle' && (
-        <CallOverlay
-          localVideoRef={localVideoRef}
-          remoteVideoRef={remoteVideoRef}
-          remoteAudioRef={remoteAudioRef}
-        />
-      )}
+      {phase !== 'idle' && <CallOverlay />}
     </CallContext.Provider>
   );
+}
+
+function isVideoActive(kind: CallKind | null): boolean {
+  return kind === 'video';
 }
 
 export function useCall() {
