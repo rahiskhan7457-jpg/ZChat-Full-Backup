@@ -83,27 +83,6 @@ export async function getFriends(userId: string): Promise<Profile[]> {
   return (profiles as Profile[]) ?? [];
 }
 
-export async function getPendingRequests(userId: string): Promise<{ incoming: (Friendship & { requester: Profile })[]; outgoing: Friendship[] }> {
-  const [incomingRes, outgoingRes] = await Promise.all([
-    supabase
-      .from('friendships')
-      .select('*, requester:profiles!friendships_requester_id_profiles_fkey(*)')
-      .eq('addressee_id', userId)
-      .eq('status', 'pending')
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('friendships')
-      .select('*')
-      .eq('requester_id', userId)
-      .eq('status', 'pending')
-      .order('created_at', { ascending: false }),
-  ]);
-  return {
-    incoming: (incomingRes.data as any) ?? [],
-    outgoing: (outgoingRes.data as Friendship[]) ?? [],
-  };
-}
-
 export async function removeFriendship(friendshipId: string): Promise<{ error: string | null }> {
   const { error } = await supabase.from('friendships').delete().eq('id', friendshipId);
   return { error: error?.message ?? null };

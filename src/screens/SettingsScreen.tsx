@@ -60,7 +60,7 @@ export default function SettingsScreen() {
             <Row icon={<Moon size={18} />} label="Dark Mode" description="Always on"><Toggle checked onChange={() => {}} disabled /></Row>
           </Section>
           <Section title="Notifications">
-            <Row icon={<Bell size={18} />} label="Push Notifications" description="New messages & requests"><Toggle checked={notifications} onChange={setNotifications} /></Row>
+            <Row icon={<Bell size={18} />} label="Push Notifications" description="New messages & calls"><Toggle checked={notifications} onChange={setNotifications} /></Row>
             <Row icon={<Volume2 size={18} />} label="Sound" description="Message notification sounds"><Toggle checked={soundEnabled} onChange={setSoundEnabled} /></Row>
           </Section>
           <Section title="Privacy">

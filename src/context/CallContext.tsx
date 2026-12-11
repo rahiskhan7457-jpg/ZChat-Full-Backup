@@ -17,6 +17,7 @@ interface CallContextValue {
   isOnHold: boolean;
   secsElapsed: number;
   localStream: MediaStream | null;
+  remoteStream: MediaStream | null;
   startCall: (friendId: string, friendName: string, avatar: string | null, kind: CallKind) => Promise<void>;
   acceptCall: () => Promise<void>;
   declineCall: () => Promise<void>;
@@ -43,6 +44,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [isOnHold, setIsOnHold] = useState(false);
   const [secsElapsed, setSecsElapsed] = useState(0);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
 
   const managerRef = useRef<CallManager | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -55,7 +57,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     managerRef.current = null;
     setPhase('idle'); setKind(null); setSecsElapsed(0);
     setIsMuted(false); setIsCameraOn(true); setIsSpeakerOn(true); setIsOnHold(false);
-    setLocalStream(null);
+    setLocalStream(null); setRemoteStream(null);
     setPeer({ id: '', name: '', avatar: null });
   }, []);
 
@@ -86,7 +88,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const wireManager = useCallback((mgr: CallManager) => {
     mgr.onLocalStream = (stream) => setLocalStream(stream);
-    mgr.onRemoteStream = () => {};
+    mgr.onRemoteStream = (stream) => setRemoteStream(stream);
     mgr.onConnected = () => {
       setPhase('connected');
       if (!timerRef.current) {
@@ -194,7 +196,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   return (
     <CallContext.Provider value={{
       phase, kind, remoteName: peer.name, remoteAvatar: peer.avatar,
-      isVideo: kind === 'video', isMuted, isSpeakerOn, isCameraOn, isOnHold, secsElapsed, localStream,
+      isVideo: kind === 'video', isMuted, isSpeakerOn, isCameraOn, isOnHold, secsElapsed, localStream, remoteStream,
       startCall, acceptCall, declineCall, endCall, toggleMute, toggleSpeaker, toggleCamera, toggleHold, switchCamera,
     }}>
       {children}

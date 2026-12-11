@@ -137,8 +137,7 @@ export class CallManager {
       .subscribe();
 
     // Watch the call row so we learn when the other side declines or hangs up
-    if (!isCaller || true) {
-      this.statusChannel = supabase.channel(`call-status-${call.id}`)
+    this.statusChannel = supabase.channel(`call-status-${call.id}`)
         .on('postgres_changes', {
           event: 'UPDATE', schema: 'public', table: 'calls', filter: `id=eq.${call.id}`,
         }, (payload) => {
@@ -153,7 +152,6 @@ export class CallManager {
           }
         })
         .subscribe();
-    }
 
     // The callee queues nothing: it must first receive the caller's offer.
     // The caller creates the offer immediately; the callee waits for it via

@@ -633,28 +633,28 @@ export default function ChatScreen({ friendId }: { friendId: string }) {
       {showAttach && (
         <div className="glass-strong border-t border-dark-700/50 px-4 py-4 animate-slide-up">
           <div className="grid grid-cols-3 gap-3">
-            <button onClick={() => handleFilePicked('camera')} className="flex flex-col items-center gap-2 py-3 rounded-xl bg-dark-800 hover:bg-dark-700 active:scale-95 transition-all">
-              <span className="w-11 h-11 rounded-full bg-brand-500/15 text-brand-400 flex items-center justify-center"><Camera size={20} /></span>
+            <button onClick={() => handleFilePicked('camera')} className="flex flex-col items-center gap-2 py-3 rounded-2xl bg-dark-800/70 hover:bg-dark-700 active:scale-95 transition-all">
+              <span className="w-11 h-11 rounded-full glossy-bubble-idle text-brand-300 flex items-center justify-center"><Camera size={20} /></span>
               <span className="text-xs text-dark-200">Camera</span>
             </button>
-            <button onClick={() => handleFilePicked('gallery')} className="flex flex-col items-center gap-2 py-3 rounded-xl bg-dark-800 hover:bg-dark-700 active:scale-95 transition-all">
-              <span className="w-11 h-11 rounded-full bg-amber-500/15 text-amber-400 flex items-center justify-center"><Images size={20} /></span>
+            <button onClick={() => handleFilePicked('gallery')} className="flex flex-col items-center gap-2 py-3 rounded-2xl bg-dark-800/70 hover:bg-dark-700 active:scale-95 transition-all">
+              <span className="w-11 h-11 rounded-full glossy-bubble-idle text-amber-400 flex items-center justify-center"><Images size={20} /></span>
               <span className="text-xs text-dark-200">Gallery</span>
             </button>
-            <button onClick={() => handleFilePicked('image')} className="flex flex-col items-center gap-2 py-3 rounded-xl bg-dark-800 hover:bg-dark-700 active:scale-95 transition-all">
-              <span className="w-11 h-11 rounded-full bg-violet-500/15 text-violet-400 flex items-center justify-center"><Image size={20} /></span>
+            <button onClick={() => handleFilePicked('image')} className="flex flex-col items-center gap-2 py-3 rounded-2xl bg-dark-800/70 hover:bg-dark-700 active:scale-95 transition-all">
+              <span className="w-11 h-11 rounded-full glossy-bubble-idle text-violet-400 flex items-center justify-center"><Image size={20} /></span>
               <span className="text-xs text-dark-200">Photos</span>
             </button>
-            <button onClick={() => handleFilePicked('video')} className="flex flex-col items-center gap-2 py-3 rounded-xl bg-dark-800 hover:bg-dark-700 active:scale-95 transition-all">
-              <span className="w-11 h-11 rounded-full bg-rose-500/15 text-rose-400 flex items-center justify-center"><Video size={20} /></span>
+            <button onClick={() => handleFilePicked('video')} className="flex flex-col items-center gap-2 py-3 rounded-2xl bg-dark-800/70 hover:bg-dark-700 active:scale-95 transition-all">
+              <span className="w-11 h-11 rounded-full glossy-bubble-idle text-rose-400 flex items-center justify-center"><Video size={20} /></span>
               <span className="text-xs text-dark-200">Videos</span>
             </button>
-            <button onClick={() => handleFilePicked('file')} className="flex flex-col items-center gap-2 py-3 rounded-xl bg-dark-800 hover:bg-dark-700 active:scale-95 transition-all">
-              <span className="w-11 h-11 rounded-full bg-sky-500/15 text-sky-400 flex items-center justify-center"><FileText size={20} /></span>
+            <button onClick={() => handleFilePicked('file')} className="flex flex-col items-center gap-2 py-3 rounded-2xl bg-dark-800/70 hover:bg-dark-700 active:scale-95 transition-all">
+              <span className="w-11 h-11 rounded-full glossy-bubble-idle text-sky-400 flex items-center justify-center"><FileText size={20} /></span>
               <span className="text-xs text-dark-200">Documents</span>
             </button>
-            <button onClick={handleSendLocation} className="flex flex-col items-center gap-2 py-3 rounded-xl bg-dark-800 hover:bg-dark-700 active:scale-95 transition-all">
-              <span className="w-11 h-11 rounded-full bg-emerald-500/15 text-emerald-400 flex items-center justify-center"><MapPin size={20} /></span>
+            <button onClick={handleSendLocation} className="flex flex-col items-center gap-2 py-3 rounded-2xl bg-dark-800/70 hover:bg-dark-700 active:scale-95 transition-all">
+              <span className="w-11 h-11 rounded-full glossy-bubble-idle text-emerald-400 flex items-center justify-center"><MapPin size={20} /></span>
               <span className="text-xs text-dark-200">Location</span>
             </button>
           </div>
@@ -900,6 +900,19 @@ export default function ChatScreen({ friendId }: { friendId: string }) {
             <button onClick={() => { setReplyTo(actionMsg); setActionMsg(null); }} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm text-white hover:bg-dark-800 active:bg-dark-700 transition-colors">
               <Reply size={18} className="text-sky-400" /> Reply
             </button>
+            {actionMsg.media_path && actionMsg.media_type !== 'location' && (
+              <button
+                onClick={() => {
+                  void downloadMedia(actionMsg.media_path!, actionMsg.media_name || `${actionMsg.media_type}-download`).then(({ error: err }) => {
+                    if (err) setError(err);
+                  });
+                  setActionMsg(null);
+                }}
+                className="w-full flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm text-white hover:bg-dark-800 active:bg-dark-700 transition-colors"
+              >
+                <FileText size={18} className="text-emerald-400" /> Save to device
+              </button>
+            )}
             {actionMsg.sender_id === user?.id && !actionMsg.media_type && (
               <button onClick={() => handleStartEdit(actionMsg)} className="w-full flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm text-white hover:bg-dark-800 active:bg-dark-700 transition-colors">
                 <Pencil size={18} className="text-sky-400" /> Edit

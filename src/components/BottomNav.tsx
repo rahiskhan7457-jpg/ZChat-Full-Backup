@@ -7,7 +7,6 @@ interface BottomNavProps {
   active: Tab;
   onChange: (tab: Tab) => void;
   unreadCount?: number;
-  pendingRequests?: number;
 }
 
 const tabs: { key: Tab; label: string; icon: typeof MessageCircle }[] = [
@@ -17,14 +16,14 @@ const tabs: { key: Tab; label: string; icon: typeof MessageCircle }[] = [
   { key: 'profile', label: 'Profile', icon: User },
 ];
 
-export default function BottomNav({ active, onChange, unreadCount = 0, pendingRequests = 0 }: BottomNavProps) {
+export default function BottomNav({ active, onChange, unreadCount = 0 }: BottomNavProps) {
   return (
     <nav className="glass-strong border-t border-dark-700/50 safe-bottom shrink-0">
       <div className="flex items-center justify-around px-2 py-2">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = active === tab.key;
-          const badge = tab.key === 'home' ? unreadCount : tab.key === 'friends' ? pendingRequests : 0;
+          const badge = tab.key === 'home' ? unreadCount : 0;
           return (
             <button key={tab.key} onClick={() => onChange(tab.key)}
               className={cn('relative flex flex-col items-center justify-center gap-1 px-4 py-1.5 rounded-xl transition-all duration-200',

@@ -52,8 +52,6 @@ export type FriendshipWithProfile = Friendship & {
 
 export type ProfileWithFriendship = Profile & {
   friendship?: Friendship | null;
-  incoming_request?: Friendship | null;
-  outgoing_request?: Friendship | null;
 };
 
 export interface ContactMatch {
