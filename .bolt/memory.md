@@ -13,17 +13,18 @@
 
 ## Visual design & UX direction
 
-- **OPPO ColorOS 7-style glossy "water-bubble" buttons** across call controls, chat attachments, search, and QR UI. Glossy effects are button-only; the sheen layer is now contained within each button (buttons are positioning contexts) to prevent white glow spilling onto the page.
-- QR scanner UX: opened full-screen from Find Friends header and a "Scan QR" link in contacts; green scanline animation and bubble-style controls.
+- **OPPO ColorOS 7-style glossy "water-bubble" buttons** across call controls, chat attachments, search, and QR UI. Gloss is button-only; sheen layer contained within each button to prevent white glow spilling onto the page.
+- QR scanner UX: full-screen from Find Friends header and a "Scan QR" link in contacts; green scanline animation and bubble-style controls.
 - PWA presentation: installable with home-screen icon and offline app shell; intended as base for future Expo Android/iOS and desktop builds.
 
 ## Decisions, constraints & rationale
 
-- Framework: **Vite + React**; standard entry at `src/main.tsx`; `@/` alias → `src/`, all files under `src/`.
-- Source layout: `src/screens/`, `src/components/`, `src/context/`, `src/lib/`, `src/types/`; single sources of truth, no duplicates.
+- Framework: **Vite + React**; entry `src/main.tsx`; `@/` alias → `src/`. Layout: `src/screens/`, `src/components/`, `src/context/`, `src/lib/`, `src/types/`; single sources of truth, no duplicates.
 - Supabase backend; `.env` at project root with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
 - Schema: five tables — `profiles`, `friendships`, `messages`, `calls`, `call_signals` — all RLS-enabled, plus private media bucket and helper functions. Key migrations: authenticated-only function execution, recipient media storage policy, calls/call_signals realtime publication, phone-lookup normalization (works with or without country code — important for 10-digit Indian numbers), message-update realtime broadcast.
 - Call architecture: call context owns WebRTC streams and exposes `remoteStream`; overlay attaches it to full-screen video or hidden audio element with automatic playback.
+- **Critical WebRTC fix (recent): ICE candidates were never being transmitted** — the signaling code to send them was missing, so calls could never connect even with a correct answer. Now both peers send routing packets once the call starts. Verified via DB: four real voice-call attempts had offers but no answers/candidates.
+- **Incoming-call ringing fallback added**: realtime alert could be missed, so the app polls every few seconds for missed incoming calls.
 - Friend-finding UX: "Request", "Upload File", "Upload Contacts" buttons removed — "Connect" and "Import" kept as small buttons; contacts-file parser removed from `src/lib/contacts.ts`.
 - Heavy libraries (QR generator, jsQR) lazy-loaded on open to keep startup bundle fast.
 - Installable PWA (manifest, service worker) so future native wrappers reuse the codebase.
@@ -34,6 +35,7 @@
 
 ## Open questions & assumptions
 
-- Hands-on two-device tests still needed by the user: full call walkthrough (accept, decline, mute, camera, speaker, hold, end), photo send/download between accounts, and real camera-to-camera QR scanning.
-- Web limitations to revisit in native wrappers: true loudspeaker switching and ringing while the app is closed (web rings only while open).
+- **Call connectivity unconfirmed after the ICE fix** — user asked whether voice/video calls work; DB showed all four prior attempts failed (offers only, no answers/candidates). Re-test of a voice call between the two accounts requested; video call after.
+- Hands-on two-device tests still pending: photo send/download between accounts, and real camera-to-camera QR scanning.
+- Web limitations to revisit in native wrappers: true loudspeaker switching and ringing while the app is closed (web rings only while open; polling fallback covers missed alerts while open).
 - Group calling is the next planned upgrade after 1-on-1 is confirmed stable.

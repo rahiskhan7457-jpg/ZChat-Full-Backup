@@ -68,12 +68,35 @@ export class CallManager {
     const uid = (await supabase.auth.getUser()).data.user?.id;
     if (!uid) return () => {};
 
+    // Fire once per call id — realtime delivery and the polling fallback can
+    // both see the same ringing row
+    const seen = new Set<string>();
+    const fire = (row: CallRow) => {
+      if (seen.has(row.id)) return;
+      seen.add(row.id);
+      handler(row);
+    };
+
     const chan = supabase.channel(`calls-incoming-${uid}`)
       .on('postgres_changes', {
         event: 'INSERT', schema: 'public', table: 'calls', filter: `callee_id=eq.${uid}`,
-      }, (payload) => handler(payload.new as CallRow))
+      }, (payload) => fire(payload.new as CallRow))
       .subscribe();
-    return () => { supabase.removeChannel(chan); };
+
+    // Fallback poll: if the live ring event is dropped (bad moment, flaky
+    // network), pick up still-ringing calls started in the last two minutes
+    const poll = setInterval(async () => {
+      const since = new Date(Date.now() - 120000).toISOString();
+      const { data } = await supabase
+        .from('calls')
+        .select('*')
+        .eq('callee_id', uid)
+        .eq('status', 'ringing')
+        .gte('created_at', since);
+      for (const row of (data as CallRow[]) ?? []) fire(row);
+    }, 5000);
+
+    return () => { supabase.removeChannel(chan); clearInterval(poll); };
   }
 
   static async startCall(callerId: string, calleeId: string, kind: CallKind): Promise<CallRow | null> {
@@ -114,6 +137,9 @@ export class CallManager {
     this.localStream.getTracks().forEach(t => pc.addTrack(t, this.localStream!));
 
     pc.ontrack = (e) => this.onRemoteStream?.(e.streams[0]);
+    pc.onicecandidate = (e) => {
+      if (e.candidate) void this.sendSignal('candidate', e.candidate.toJSON());
+    };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected') {
         this.clearRingTimeout();
