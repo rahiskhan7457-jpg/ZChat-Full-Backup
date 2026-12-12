@@ -101,7 +101,18 @@
       inset 0 -3px 6px rgba(0,0,0,0.25),
       0 6px 14px rgba(0,0,0,0.4);
   }
-  /* Sheen sweep for glossy buttons */
+  /* Sheen sweep for glossy buttons. Buttons must be positioning contexts so
+     the ::after sheen stays inside the button instead of washing the screen
+     in a white glow (buttons get `relative` from these rules, not per-usage). */
+  .glossy-bubble-red,
+  .glossy-bubble-emerald,
+  .glossy-bubble-idle,
+  .glossy-bubble-active,
+  .glass-bubble,
+  .glass-bubble-emerald {
+    position: relative;
+    overflow: hidden;
+  }
   .glossy-bubble-red::after,
   .glossy-bubble-emerald::after,
   .glossy-bubble-idle::after,

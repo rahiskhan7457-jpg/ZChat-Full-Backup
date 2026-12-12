@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { NavProvider, useNav } from '@/context/NavContext';
 import { CallProvider } from '@/context/CallContext';
-import { updateLastSeen, setOffline } from '@/lib/api';
+import { updateLastSeen, setOffline, searchUsers, startDirectChat } from '@/lib/api';
 import SplashScreen from '@/screens/SplashScreen';
 import WelcomeScreen from '@/screens/WelcomeScreen';
 import PhoneSetupScreen from '@/screens/PhoneSetupScreen';
@@ -36,6 +36,25 @@ function AppContent() {
       setOffline();
     };
   }, [user]);
+
+  // Deep link: <origin>?add=<username> (QR codes / invite links) -> open a chat
+  useEffect(() => {
+    if (loading || !user || !profile?.phone) return;
+    const add = new URLSearchParams(window.location.search).get('add');
+    if (!add) return;
+    const username = add.replace(/^@/, '').trim();
+    if (!username || sessionStorage.getItem('zchat-add-handled')) return;
+    sessionStorage.setItem('zchat-add-handled', '1');
+    window.history.replaceState({}, '', window.location.pathname);
+    (async () => {
+      const matches = await searchUsers(username, user.id);
+      const match = matches.find(u => u.username.toLowerCase() === username.toLowerCase());
+      if (!match) { navigate({ name: 'search' }); return; }
+      const { error } = await startDirectChat(match.id);
+      if (!error) navigate({ name: 'chat', friendId: match.id });
+      else navigate({ name: 'search' });
+    })();
+  }, [loading, user, profile?.phone, navigate]);
 
   // Auth state changes -> navigate appropriately.
   // Google-only flow: signed-in users without a phone number go to the phone setup screen.
