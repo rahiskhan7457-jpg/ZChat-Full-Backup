@@ -153,10 +153,9 @@ export class CallManager {
         })
         .subscribe();
 
-    // The callee queues nothing: it must first receive the caller's offer.
-    // The caller creates the offer immediately; the callee waits for it via
-    // the channel above. To recover handshake rows broadcast before this
-    // client subscribed (the main historical failure), we re-read them.
+    // The caller creates the offer immediately. The callee answers as soon as
+    // the offer arrives (live or via the replay below, which recovers handshake
+    // rows inserted before this client subscribed).
     if (isCaller) {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);

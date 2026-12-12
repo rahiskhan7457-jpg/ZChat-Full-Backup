@@ -49,8 +49,6 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const managerRef = useRef<CallManager | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const startedAtRef = useRef<number>(0);
-  const phaseRef = useRef<CallPhase>('idle');
-  phaseRef.current = phase;
 
   const reset = useCallback(() => {
     if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
@@ -60,31 +58,6 @@ export function CallProvider({ children }: { children: ReactNode }) {
     setLocalStream(null); setRemoteStream(null);
     setPeer({ id: '', name: '', avatar: null });
   }, []);
-
-  // Listen for incoming calls while signed in
-  useEffect(() => {
-    if (!user) return;
-    let dispose: (() => void) | undefined;
-    let cancelled = false;
-    (async () => {
-      const off = await CallManager.registerIncoming(async (call) => {
-        if (managerRef.current) {
-          // Busy: auto-decline
-          await CallManager.markStatus(call.id, 'declined');
-          return;
-        }
-        const { getProfile } = await import('@/lib/api');
-        const p = await getProfile(call.caller_id);
-        if (cancelled) return;
-        setPeer({ id: call.caller_id, name: p?.full_name || p?.username || 'Unknown', avatar: p?.avatar_url ?? null });
-        setKind(call.kind);
-        setPhase('incoming');
-      });
-      if (!cancelled) dispose = off;
-      else off();
-    })();
-    return () => { cancelled = true; dispose?.(); };
-  }, [user]);
 
   const wireManager = useCallback((mgr: CallManager) => {
     mgr.onLocalStream = (stream) => setLocalStream(stream);
@@ -100,10 +73,46 @@ export function CallProvider({ children }: { children: ReactNode }) {
       setPhase('ended');
       const duration = timerRef.current ? Math.floor((Date.now() - startedAtRef.current) / 1000) : 0;
       const finalStatus: CallStatus = reason === 'missed' ? 'missed' : reason === 'declined' ? 'declined' : 'ended';
-      if (call) void CallManager.markStatus(call.id, finalStatus, duration > 0 ? { ended_at: new Date().toISOString(), duration_secs: duration } : { ended_at: new Date().toISOString() });
+      if (call && finalStatus !== 'declined') {
+        void CallManager.markStatus(call.id, finalStatus, duration > 0 ? { ended_at: new Date().toISOString(), duration_secs: duration } : { ended_at: new Date().toISOString() });
+      }
       setTimeout(reset, 1200);
     };
   }, [reset]);
+
+  // Listen for incoming calls while signed in. On a call we create the callee's
+  // CallManager immediately so Accept/Decline operate on the real WebRTC session.
+  useEffect(() => {
+    if (!user) return;
+    let dispose: (() => void) | undefined;
+    let cancelled = false;
+
+    const setupIncoming = async (call: CallRow) => {
+      if (managerRef.current) {
+        // Busy: decline politely
+        await CallManager.markStatus(call.id, 'declined');
+        return;
+      }
+      const { getProfile } = await import('@/lib/api');
+      const p = await getProfile(call.caller_id);
+      if (cancelled) return;
+      setPeer({ id: call.caller_id, name: p?.full_name || p?.username || 'Unknown', avatar: p?.avatar_url ?? null });
+      setKind(call.kind);
+      setPhase('incoming');
+
+      const mgr = new CallManager();
+      managerRef.current = mgr;
+      wireManager(mgr);
+      await mgr.connect(call, false, call.kind);
+    };
+
+    (async () => {
+      const off = await CallManager.registerIncoming(async (call) => { void setupIncoming(call); });
+      if (!cancelled) dispose = off;
+      else off();
+    })();
+    return () => { cancelled = true; dispose?.(); };
+  }, [user, wireManager]);
 
   const startCall = async (friendId: string, friendName: string, avatar: string | null, callKind: CallKind) => {
     if (!user || managerRef.current) return;
@@ -128,11 +137,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const acceptCall = async () => {
     const mgr = managerRef.current;
-    if (!mgr || !kind) return;
+    if (!mgr || !mgr.call) return;
     setPhase('connecting');
     startedAtRef.current = Date.now();
     await mgr.accept();
-    await mgr.connect(mgr.call!, false, kind);
+    // connect() already ran when the call arrived; the callee's WebRTC
+    // handshake is pending the caller's offer, which streams in live.
   };
 
   const declineCall = async () => {
@@ -151,7 +161,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   };
 
   const toggleMute = () => {
-    if (isOnHold) return; // hold already suspends the mic
+    if (isOnHold) return;
     const mgr = managerRef.current;
     setIsMuted(m => {
       mgr?.toggleMute(!m);
@@ -180,14 +190,13 @@ export function CallProvider({ children }: { children: ReactNode }) {
     setIsOnHold(next);
     mgr.setHold(next);
     if (next) {
-      // Holding suspends mic (and camera on video calls)
       mgr.toggleMute(true);
       setIsMuted(true);
-      if (isVideoActive(kind)) { mgr.toggleCamera(false); setIsCameraOn(false); }
+      if (kind === 'video') { mgr.toggleCamera(false); setIsCameraOn(false); }
     } else {
       mgr.toggleMute(false);
       setIsMuted(false);
-      if (isVideoActive(kind)) { mgr.toggleCamera(true); setIsCameraOn(true); }
+      if (kind === 'video') { mgr.toggleCamera(true); setIsCameraOn(true); }
     }
   };
 
@@ -203,10 +212,6 @@ export function CallProvider({ children }: { children: ReactNode }) {
       {phase !== 'idle' && <CallOverlay />}
     </CallContext.Provider>
   );
-}
-
-function isVideoActive(kind: CallKind | null): boolean {
-  return kind === 'video';
 }
 
 export function useCall() {

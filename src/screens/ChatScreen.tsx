@@ -513,10 +513,10 @@ export default function ChatScreen({ friendId }: { friendId: string }) {
               <h1 className="text-base font-bold text-white truncate">{friend?.full_name || friend?.username}</h1>
               <p className={`text-xs truncate ${online ? 'text-emerald-400' : 'text-dark-400'}`}>{formatLastSeen(friend?.last_seen_at ?? null, friend?.status ?? null)}</p>
             </div>
-            <button onClick={() => startCall(friendId, friend?.full_name || friend?.username || 'Friend', friend?.avatar_url ?? null, 'voice')} disabled={!online} className="flex items-center justify-center w-9 h-9 rounded-full text-dark-300 hover:bg-dark-800 active:scale-90 transition-all disabled:opacity-40" title="Voice call">
+            <button onClick={() => startCall(friendId, friend?.full_name || friend?.username || 'Friend', friend?.avatar_url ?? null, 'voice')} className="flex items-center justify-center w-9 h-9 rounded-full text-dark-300 hover:bg-dark-800 active:scale-90 transition-all" title="Voice call">
               <Phone size={18} />
             </button>
-            <button onClick={() => startCall(friendId, friend?.full_name || friend?.username || 'Friend', friend?.avatar_url ?? null, 'video')} disabled={!online} className="flex items-center justify-center w-9 h-9 rounded-full text-dark-300 hover:bg-dark-800 active:scale-90 transition-all disabled:opacity-40" title="Video call">
+            <button onClick={() => startCall(friendId, friend?.full_name || friend?.username || 'Friend', friend?.avatar_url ?? null, 'video')} className="flex items-center justify-center w-9 h-9 rounded-full text-dark-300 hover:bg-dark-800 active:scale-90 transition-all" title="Video call">
               <VideoIcon size={19} />
             </button>
             <button onClick={() => { setShowSearch(true); sessionStorage.setItem(searchKey, '1'); }} className="flex items-center justify-center w-9 h-9 rounded-full text-dark-300 hover:bg-dark-800 active:scale-90 transition-all" title="Search in chat">
