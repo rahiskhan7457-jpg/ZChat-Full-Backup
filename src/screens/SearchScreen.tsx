@@ -1,10 +1,11 @@
-import { useState, useCallback, useRef, useEffect, FormEvent } from 'react';
-import { Search, MessageCircle, Users, Share2, UserPlus, Loader2, QrCode, Copy, Check, Smartphone, Phone, Keyboard } from 'lucide-react';
+import { useState, useCallback, useRef, useEffect, FormEvent, lazy, Suspense } from 'react';
+import { Search, MessageCircle, Users, Share2, UserPlus, Loader2, QrCode, Copy, Check, Smartphone, Phone, Keyboard, ScanLine } from 'lucide-react';
 import Avatar from '@/components/Avatar';
 import EmptyState from '@/components/EmptyState';
 import { useAuth } from '@/context/AuthContext';
 import { useNav } from '@/context/NavContext';
 import { searchUsers, startDirectChat, findFriendsByPhones, getInviteLink } from '@/lib/api';
+const QrScanner = lazy(() => import('@/components/QrScanner'));
 import { formatLastSeen } from '@/lib/utils';
 import {
   isContactPickerAvailable, pickDeviceContacts,
@@ -29,6 +30,7 @@ export default function SearchScreen() {
   const [startingId, setStartingId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [showMyQr, setShowMyQr] = useState(false);
+  const [showScanner, setShowScanner] = useState(false);
   const [showPhoneInput, setShowPhoneInput] = useState(false);
   const [phoneInput, setPhoneInput] = useState('');
 
@@ -123,6 +125,9 @@ export default function SearchScreen() {
             <button onClick={() => setShowMyQr(true)} className="flex items-center gap-1.5 text-xs font-semibold text-brand-400 bg-brand-500/10 hover:bg-brand-500/20 px-3 py-2 rounded-xl active:scale-95 transition-all">
               <QrCode size={14} /> My QR
             </button>
+            <button onClick={() => setShowScanner(true)} className="flex items-center gap-1.5 text-xs font-semibold text-white bg-dark-700 hover:bg-dark-600 px-3 py-2 rounded-xl active:scale-95 transition-all">
+              <ScanLine size={14} /> Scan
+            </button>
           </div>
           <div className="flex gap-2">
             <button onClick={() => setTab('contacts')} className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-all ${tab === 'contacts' ? 'bg-dark-700 text-white' : 'text-dark-400 hover:bg-dark-800'}`}>
@@ -198,9 +203,14 @@ export default function SearchScreen() {
                       <Phone size={12} /> Re-sync
                     </button>
                   )}
-                  <button onClick={() => setShowPhoneInput(true)} className="text-xs text-dark-400 font-semibold flex items-center gap-1">
-                    <Keyboard size={12} /> Number
-                  </button>
+                  <div className="flex items-center justify-end gap-3">
+                    <button onClick={() => setShowScanner(true)} className="text-xs text-brand-400 font-semibold flex items-center gap-1">
+                      <ScanLine size={12} /> Scan QR
+                    </button>
+                    <button onClick={() => setShowPhoneInput(true)} className="text-xs text-dark-400 font-semibold flex items-center gap-1">
+                      <Keyboard size={12} /> Number
+                    </button>
+                  </div>
                 </div>
               </div>
               {syncNote && <p className="text-xs text-amber-300 px-3 pb-1">{syncNote}</p>}
@@ -278,6 +288,13 @@ export default function SearchScreen() {
 
       {/* My QR profile modal */}
       {showMyQr && profile && <QrModal onClose={() => setShowMyQr(false)} username={profile.username} />}
+
+      {/* Live camera QR scanner */}
+      {showScanner && (
+        <Suspense fallback={null}>
+          <QrScanner onClose={() => setShowScanner(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }
