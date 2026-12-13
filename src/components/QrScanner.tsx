@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { X, Camera, AlertCircle, Loader2 } from 'lucide-react';
+import { X, Camera, AlertCircle, Loader2, Image as ImageIcon } from 'lucide-react';
 import jsQR from 'jsqr';
 import Avatar from '@/components/Avatar';
 import { useNav } from '@/context/NavContext';
@@ -31,6 +31,8 @@ export default function QrScanner({ onClose }: QrScannerProps) {
   const [found, setFound] = useState<Profile | null>(null);
   const [startingChat, setStartingChat] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const [decodingImage, setDecodingImage] = useState(false);
 
   const stopCamera = useCallback(() => {
     stoppedRef.current = true;
@@ -132,6 +134,45 @@ export default function QrScanner({ onClose }: QrScannerProps) {
     navigate({ name: 'chat', friendId: found.id });
   };
 
+  // Decode a QR from a gallery photo: same jsQR path as the live camera,
+  // just drawing an <img> instead of a video frame
+  const handleImagePicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !user) return;
+    setDecodingImage(true);
+    setNotFound(null);
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = url;
+      });
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) throw new Error('canvas');
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(data.data, data.width, data.height, { inversionAttempts: 'attemptBoth' });
+      if (code?.data) {
+        stopCamera();
+        await handleDecoded(code.data);
+      } else {
+        setNotFound('QR code');
+        setDecodingImage(false);
+      }
+    } catch {
+      setNotFound('QR code');
+      setDecodingImage(false);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+
   const handleRescan = () => {
     setNotFound(null);
     setFound(null);
@@ -182,6 +223,7 @@ export default function QrScanner({ onClose }: QrScannerProps) {
       {state !== 'scanning' && !found && !notFound && (
         <div className="relative z-10 flex-1 flex flex-col items-center justify-center gap-3 px-8 text-center">
           {state === 'starting' && <Loader2 size={30} className="text-brand-400 animate-spin" />}
+          {decodingImage && <Loader2 size={30} className="text-brand-400 animate-spin" />}
           {state === 'denied' && (
             <>
               <AlertCircle size={30} className="text-amber-400" />
@@ -206,8 +248,13 @@ export default function QrScanner({ onClose }: QrScannerProps) {
       {notFound && (
         <div className="relative z-10 flex-1 flex flex-col items-center justify-center gap-3 px-8 text-center">
           <AlertCircle size={30} className="text-amber-400" />
-          <p className="text-white text-sm">No ZChat user found for <span className="font-bold">{notFound}</span>.</p>
-          <button onClick={handleRescan} className="mt-2 glass-bubble-emerald text-white text-sm font-semibold px-5 py-2.5 rounded-xl active:scale-95 transition-transform">Scan Again</button>
+          <p className="text-white text-sm">No ZChat user found in <span className="font-bold">{notFound}</span>.</p>
+          <div className="flex items-center gap-3 mt-2">
+            <button onClick={handleRescan} className="glass-bubble-emerald text-white text-sm font-semibold px-5 py-2.5 rounded-xl active:scale-95 transition-transform">Scan Again</button>
+            <button onClick={() => galleryInputRef.current?.click()} className="glass-bubble text-white text-sm font-semibold px-5 py-2.5 rounded-xl active:scale-95 transition-transform flex items-center gap-2">
+              <ImageIcon size={15} /> From Photos
+            </button>
+          </div>
         </div>
       )}
 
@@ -233,8 +280,16 @@ export default function QrScanner({ onClose }: QrScannerProps) {
       )}
 
       {state === 'scanning' && !found && (
-        <p className="relative z-10 text-center text-xs text-white/70 pb-8 px-6">Point the camera at a friend's ZChat QR code</p>
+        <>
+          <p className="relative z-10 text-center text-xs text-white/70 pb-4 px-6">Point the camera at a friend's ZChat QR code</p>
+          <button onClick={() => galleryInputRef.current?.click()} className="relative z-10 mb-8 mx-auto flex items-center gap-2 glass-bubble text-white text-sm font-semibold px-5 py-2.5 rounded-xl active:scale-95 transition-transform">
+            <ImageIcon size={15} /> Scan from Photos
+          </button>
+        </>
       )}
+
+      {/* Gallery image picker for scanning a saved QR screenshot */}
+      <input ref={galleryInputRef} type="file" accept="image/*" hidden onChange={handleImagePicked} />
     </div>
   );
 }

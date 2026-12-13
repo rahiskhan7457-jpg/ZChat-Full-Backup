@@ -287,7 +287,7 @@ export default function SearchScreen() {
       </div>
 
       {/* My QR profile modal */}
-      {showMyQr && profile && <QrModal onClose={() => setShowMyQr(false)} username={profile.username} />}
+      {showMyQr && profile && <QrModal onClose={() => setShowMyQr(false)} username={profile.username} fullName={profile.full_name || profile.username} avatarUrl={profile.avatar_url} />}
 
       {/* Live camera QR scanner */}
       {showScanner && (
@@ -299,26 +299,46 @@ export default function SearchScreen() {
   );
 }
 
-function QrModal({ onClose, username }: { onClose: () => void; username: string }) {
+function QrModal({ onClose, username, fullName, avatarUrl }: { onClose: () => void; username: string; fullName: string; avatarUrl: string | null }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [copied, setCopied] = useState(false);
 
+  // Premium card look: brand-tinted modules on deep navy, rounded finder
+  // eyes via qrcode's shape hints are not supported, so the frame gradient
+  // + glow + wordmark carry the premium feel while the code stays scannable
   useEffect(() => {
     (async () => {
       const QR = await import('qrcode');
       QR.toCanvas(canvasRef.current, `${window.location.origin}?add=${username}`, {
-        width: 220, margin: 2, color: { dark: '#ffffff', light: '#17171b' },
+        width: 440,
+        margin: 2,
+        color: { dark: '#5a8cff', light: '#101425' },
+        errorCorrectionLevel: 'H',
       }).catch(() => {});
     })();
   }, [username]);
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/80 flex items-center justify-center p-6" onClick={onClose}>
-      <div className="bg-dark-900 border border-dark-700 rounded-3xl p-6 max-w-xs w-full animate-scale-in text-center" onClick={e => e.stopPropagation()}>
-        <h3 className="text-base font-bold text-white mb-1">Your QR Code</h3>
-        <p className="text-xs text-dark-400 mb-4">Friends scan this to add you instantly</p>
-        <canvas ref={canvasRef} className="mx-auto rounded-2xl" />
-        <p className="text-sm text-dark-300 font-medium mt-4">@{username}</p>
+    <div className="fixed inset-0 z-40 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6" onClick={onClose}>
+      <div className="relative max-w-xs w-full animate-scale-in text-center" onClick={e => e.stopPropagation()}>
+        {/* Card */}
+        <div className="relative rounded-[2rem] p-[1.5px] gradient-brand shadow-2xl shadow-brand-600/30">
+          <div className="rounded-[calc(2rem-1.5px)] bg-dark-950 p-6">
+            <p className="text-[10px] font-bold uppercase tracking-[0.3em] gradient-brand-text">ZChat</p>
+            <div className="relative mx-auto mt-4 w-fit rounded-3xl p-2.5 bg-gradient-to-b from-brand-500/25 to-accent-500/15 ring-1 ring-white/10">
+              <div className="absolute inset-0 rounded-3xl bg-brand-500/10 blur-md" />
+              <canvas ref={canvasRef} className="relative mx-auto rounded-2xl" />
+            </div>
+            <div className="mt-5 flex items-center justify-center gap-3">
+              <Avatar id={username} name={fullName} src={avatarUrl} size="md" />
+              <div className="text-left min-w-0">
+                <h3 className="text-sm font-bold text-white truncate">{fullName}</h3>
+                <p className="text-xs text-dark-400 truncate">@{username}</p>
+              </div>
+            </div>
+            <p className="text-[11px] text-dark-400 mt-4">Scan to chat with me on ZChat</p>
+          </div>
+        </div>
         <button
           onClick={async () => {
             await navigator.clipboard.writeText(`${window.location.origin}?add=${username}`).catch(() => {});

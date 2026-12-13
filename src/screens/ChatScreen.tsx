@@ -69,10 +69,11 @@ export default function ChatScreen({ friendId }: { friendId: string }) {
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Swipe-to-reply
+  // Swipe-right-to-reply (WhatsApp style): bubble follows the finger and a
+  // reply icon fades in; release past the threshold to set the reply target
   const swipeStart = useRef<{ x: number; y: number; id: string } | null>(null);
   const [swipedId, setSwipedId] = useState<string | null>(null);
-  const dxPositive = useRef<Set<string>>(new Set());
+  const [swipeDx, setSwipeDx] = useState(0);
 
   // Drafts survive leaving and re-entering the chat (per friend, per browser)
   const draftKey = `zchat-draft-${friendId}`;
@@ -333,7 +334,8 @@ export default function ChatScreen({ friendId }: { friendId: string }) {
     if (pressTimer.current) { clearTimeout(pressTimer.current); pressTimer.current = null; }
   };
 
-  // Swipe-to-reply: horizontal drag (either direction) on a bubble sets it as reply target
+  // Swipe-right-to-reply: horizontal drag right on a bubble replies to it.
+  // Left drags nudge slightly for tactile feedback but never trigger.
   const handleSwipeStart = (e: React.PointerEvent, msg: Message) => {
     swipeStart.current = { x: e.clientX, y: e.clientY, id: msg.id };
   };
@@ -341,18 +343,23 @@ export default function ChatScreen({ friendId }: { friendId: string }) {
     if (!swipeStart.current) return;
     const dx = e.clientX - swipeStart.current.x;
     const dy = e.clientY - swipeStart.current.y;
-    if (dx > 20) dxPositive.current.add(swipeStart.current.id); else dxPositive.current.delete(swipeStart.current.id);
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) {
-      setReplyTo(messages.find(m => m.id === swipeStart.current!.id) ?? null);
-      setSwipedId(null);
-      swipeStart.current = null;
-    } else if (Math.abs(dx) > 20) {
+    if (Math.abs(dx) < Math.abs(dy) * 2) return; // vertical scroll wins
+    if (dx > 0) {
       setSwipedId(swipeStart.current.id);
+      setSwipeDx(Math.min(dx, 120));
+    } else if (dx < -16) {
+      setSwipedId(swipeStart.current.id);
+      setSwipeDx(Math.max(dx * 0.2, -8));
     }
   };
   const handleSwipeEnd = () => {
+    if (swipeStart.current && swipeDx >= 72) {
+      const target = messages.find(m => m.id === swipeStart.current!.id);
+      if (target) setReplyTo(target);
+    }
     swipeStart.current = null;
     setSwipedId(null);
+    setSwipeDx(0);
   };
 
   const handleDeleteForMe = async () => {
@@ -403,6 +410,37 @@ export default function ChatScreen({ friendId }: { friendId: string }) {
 
   const openMap = (path: string) => {
     window.open(`https://www.google.com/maps?q=${path}`, '_blank', 'noopener,noreferrer');
+  };
+
+  // What the quoted preview of a message says (text or media label)
+  const replyPreviewText = (m: Message) => {
+    if (m.media_type === 'image') return m.content || 'Photo';
+    if (m.media_type === 'video') return m.content || 'Video';
+    if (m.media_type === 'audio') return 'Voice message';
+    if (m.media_type === 'file') return m.media_name || 'Document';
+    if (m.media_type === 'location') return 'Shared location';
+    return m.content;
+  };
+
+  // Quoted-block visual for replies: real photo/video thumbnails when available
+  const ReplyQuote = ({ target }: { target: Message }) => {
+    const thumb = target.media_type === 'image' || target.media_type === 'video'
+      ? mediaUrls[target.id]
+      : undefined;
+    return (
+      <div className="flex items-center gap-2 mb-1.5">
+        {thumb && target.media_type === 'image' && (
+          <img src={thumb} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" />
+        )}
+        {thumb && target.media_type === 'video' && (
+          <video src={thumb} muted className="w-10 h-10 rounded-lg object-cover shrink-0" />
+        )}
+        <div className={`min-w-0 border-l-2 pl-2 text-[11px] opacity-90 ${target.sender_id === user?.id ? 'border-white/60' : 'border-brand-400'}`}>
+          <p className="font-semibold">{target.sender_id === user?.id ? 'You' : (friend?.username ?? 'Friend')}</p>
+          <p className="truncate">{replyPreviewText(target)}</p>
+        </div>
+      </div>
+    );
   };
 
   // WhatsApp-style ticks: one = sent, grey double = delivered, blue double = seen
@@ -563,18 +601,22 @@ export default function ChatScreen({ friendId }: { friendId: string }) {
                     </div>
                   )}
                   <div
-                    className={`flex ${isMe ? 'justify-end' : 'justify-start'} animate-message-pop transition-transform duration-150 ${swiping ? (dxPositive.current.has(msg.id) ? 'translate-x-2' : '-translate-x-2') : ''}`}
+                    className={`flex ${isMe ? 'justify-end' : 'justify-start'} animate-message-pop`}
                     onPointerDown={(e) => { handleSwipeStart(e, msg); }}
                     onPointerMove={handleSwipeMove}
                     onPointerUp={handleSwipeEnd}
                     onPointerCancel={handleSwipeEnd}
                   >
+                    {swiping && swipeDx > 8 && (
+                      <Reply size={18} className="self-center mr-1.5 text-brand-400 shrink-0" style={{ opacity: Math.min(swipeDx / 72, 1) }} />
+                    )}
                     <div
                       onPointerDown={() => startPress(msg)}
                       onPointerUp={cancelPress}
                       onPointerLeave={cancelPress}
                       onDoubleClick={() => setReactMsg(msg)}
                       onContextMenu={(e) => e.preventDefault()}
+                      style={swiping ? { transform: `translateX(${swipeDx}px)`, transition: 'none' } : { transition: 'transform 0.18s ease-out' }}
                       className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed break-words select-none cursor-pointer relative ${
                         isMe ? 'gradient-brand text-white rounded-br-md' : 'bg-dark-800 text-dark-100 rounded-bl-md border border-dark-700/50'}`}
                     >
@@ -584,12 +626,7 @@ export default function ChatScreen({ friendId }: { friendId: string }) {
                       {(msg.pinned_by ?? []).length > 0 && (
                         <Pin size={12} className="absolute top-1.5 left-2 text-amber-300" />
                       )}
-                      {replyTarget && (
-                        <div className="border-l-2 border-white/40 pl-2 mb-1.5 text-[11px] opacity-80">
-                          <p className="font-semibold">{replyTarget.sender_id === user?.id ? 'You' : (friend?.username ?? 'Friend')}</p>
-                          <p className="truncate">{replyTarget.content || (replyTarget.media_type ? replyTarget.media_type : '')}</p>
-                        </div>
-                      )}
+                      {replyTarget && <ReplyQuote target={replyTarget} />}
                       {msg.edited_at && <p className="text-[10px] italic opacity-60 mb-0.5">edited</p>}
                       {msg.media_type && msg.media_type !== 'location' && renderMedia(msg)}
                       {(!msg.media_type || msg.media_type === 'location') && (msg.content || renderMedia(msg)) && (
@@ -744,7 +781,7 @@ export default function ChatScreen({ friendId }: { friendId: string }) {
             <div className="flex items-center gap-2 rounded-xl bg-dark-800 border-l-2 border-brand-500 px-3 py-2">
               <div className="flex-1 min-w-0">
                 <p className="text-[11px] font-semibold text-brand-400">{editingMsg ? 'Editing message' : `Replying to ${replyTo!.sender_id === user?.id ? 'yourself' : (friend?.username ?? 'friend')}`}</p>
-                <p className="text-xs text-dark-300 truncate">{(editingMsg ?? replyTo)!.content || (editingMsg ?? replyTo)!.media_type}</p>
+                <p className="text-xs text-dark-300 truncate">{replyPreviewText((editingMsg ?? replyTo)!)}</p>
               </div>
               <button onClick={() => { setReplyTo(null); setEditingMsg(null); setInput(editingMsg ? '' : input); }} className="text-dark-400 hover:text-white">
                 <X size={16} />
