@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from 'react';
 import { CallManager, CallRow, CallKind, CallStatus } from '@/lib/calling';
+import { startRingback, startRingtone, stopRinging } from '@/lib/ringtone';
 import { useAuth } from '@/context/AuthContext';
 import CallOverlay from '@/components/CallOverlay';
 
@@ -63,12 +64,14 @@ export function CallProvider({ children }: { children: ReactNode }) {
     mgr.onLocalStream = (stream) => setLocalStream(stream);
     mgr.onRemoteStream = (stream) => setRemoteStream(stream);
     mgr.onConnected = () => {
+      stopRinging();
       setPhase('connected');
       if (!timerRef.current) {
         timerRef.current = setInterval(() => setSecsElapsed(s => s + 1), 1000);
       }
     };
     mgr.onEnd = (reason) => {
+      stopRinging();
       const call = mgr.call;
       setPhase('ended');
       const duration = timerRef.current ? Math.floor((Date.now() - startedAtRef.current) / 1000) : 0;
@@ -99,6 +102,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       setPeer({ id: call.caller_id, name: p?.full_name || p?.username || 'Unknown', avatar: p?.avatar_url ?? null });
       setKind(call.kind);
       setPhase('incoming');
+      startRingtone();
 
       const mgr = new CallManager();
       managerRef.current = mgr;
@@ -119,6 +123,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     setPeer({ id: friendId, name: friendName, avatar });
     setKind(callKind);
     setPhase('dialing');
+    startRingback();
 
     const call = await CallManager.startCall(user.id, friendId, callKind);
     if (!call) { setPhase('ended'); setTimeout(reset, 1200); return; }
@@ -138,14 +143,17 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const acceptCall = async () => {
     const mgr = managerRef.current;
     if (!mgr || !mgr.call) return;
+    stopRinging();
     setPhase('connecting');
     startedAtRef.current = Date.now();
     await mgr.accept();
-    // connect() already ran when the call arrived; the callee's WebRTC
-    // handshake is pending the caller's offer, which streams in live.
+    // connect() ran when the call arrived; the callee's WebRTC handshake was
+    // gated on accept() — now the answer and queued candidates flow out.
+    await mgr.releaseHandshake();
   };
 
   const declineCall = async () => {
+    stopRinging();
     const mgr = managerRef.current;
     if (mgr?.call) {
       await CallManager.markStatus(mgr.call.id, 'declined');

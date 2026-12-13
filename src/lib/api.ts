@@ -207,12 +207,8 @@ export async function deleteMessageForMe(messageId: string, userId: string): Pro
   return { error: error?.message ?? null };
 }
 
-export async function unsendMessage(messageId: string, userId: string): Promise<{ error: string | null }> {
-  const { error } = await supabase
-    .from('messages')
-    .update({ deleted_at: new Date().toISOString() })
-    .eq('id', messageId)
-    .eq('sender_id', userId);
+export async function unsendMessage(messageId: string): Promise<{ error: string | null }> {
+  const { error } = await supabase.rpc('unsend_message', { p_id: messageId });
   return { error: error?.message ?? null };
 }
 

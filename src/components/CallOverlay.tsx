@@ -155,7 +155,7 @@ function LocalPiP({ stream, cameraOn }: { stream: MediaStream | null; cameraOn: 
         autoPlay
         playsInline
         muted
-        className={`w-full h-full object-cover ${cameraOn ? '' : 'hidden'}`}
+        className={`w-full h-full object-cover scale-x-[-1] ${cameraOn ? '' : 'hidden'}`}
       />
       {!cameraOn && (
         <div className="w-full h-full flex items-center justify-center text-dark-400"><VideoOff size={18} /></div>

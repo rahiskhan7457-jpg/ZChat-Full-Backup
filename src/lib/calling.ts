@@ -52,10 +52,14 @@ export class CallManager {
   private pendingCandidates: RTCIceCandidateInit[] = [];
   private haveRemoteDesc = false;
   private endedCleanly = false;
+  // Callee only: handshake waits for the user to tap Accept
+  private heldOffer: SignalRow | null = null;
+  private heldCandidates: RTCIceCandidateInit[] = [];
 
   call: CallRow | null = null;
   isCaller = false;
   onHold = false;
+  private acceptedRef = false;
 
   onRemoteStream: ((stream: MediaStream) => void) | null = null;
   onLocalStream: ((stream: MediaStream) => void) | null = null;
@@ -226,6 +230,16 @@ export class CallManager {
   private async handleSignal(sig: SignalRow) {
     const pc = this.pc;
     if (!pc) return;
+    // Callee privacy gate: park the caller's handshake until Accept so the
+    // connection (and mic) can't open before the user answers
+    if (!this.isCaller && sig.kind === 'offer' && !this.haveRemoteDesc && !this.acceptedRef) {
+      this.heldOffer = sig;
+      return;
+    }
+    if (!this.isCaller && sig.kind === 'candidate' && !this.acceptedRef && !this.haveRemoteDesc) {
+      this.heldCandidates.push(sig.payload as RTCIceCandidateInit);
+      return;
+    }
     try {
       if (sig.kind === 'offer' && !this.isCaller) {
         await pc.setRemoteDescription(new RTCSessionDescription(sig.payload as RTCSessionDescriptionInit));
@@ -258,8 +272,22 @@ export class CallManager {
     this.pendingCandidates = [];
   }
 
+  // Called from accept(): process the parked offer, then queued candidates
+  async releaseHandshake(): Promise<void> {
+    this.acceptedRef = true;
+    const offer = this.heldOffer;
+    this.heldOffer = null;
+    if (offer) await this.handleSignal(offer);
+    const held = this.heldCandidates;
+    this.heldCandidates = [];
+    for (const c of held) {
+      await this.handleSignal({ id: '', call_id: this.call?.id ?? '', sender_id: '', kind: 'candidate', payload: c });
+    }
+  }
+
   async accept(): Promise<void> {
     if (!this.call) return;
+    this.acceptedRef = true;
     this.clearRingTimeout();
     await CallManager.markStatus(this.call.id, 'accepted', { started_at: new Date().toISOString() });
   }

@@ -367,7 +367,7 @@ export default function ChatScreen({ friendId }: { friendId: string }) {
     if (!user || !actionMsg) return;
     const target = actionMsg;
     setActionMsg(null);
-    const { error: err } = await unsendMessage(target.id, user.id);
+    const { error: err } = await unsendMessage(target.id);
     if (!err) {
       setMessages(prev => prev.filter(m => m.id !== target.id));
       if (target.media_path && target.media_type !== 'location') await removeMediaObject(target.media_path);
